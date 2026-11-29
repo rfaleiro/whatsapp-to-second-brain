@@ -1,5 +1,7 @@
 # WhatsApp to Markdown Second Brain
 
+![WhatsApp to Markdown Second Brain — How It Works](assets/how-it-works.jpg)
+
 Turn your personal WhatsApp **"Message Yourself"** chat into an AI-organized, searchable **Markdown Second Brain**—complete with voice note transcription, screenshot/book OCR, automatic link reading, WhatsApp confirmation replies with top 5 takeaways, and seamless **Google Drive + Gemini Gem** integration.
 
 No Meta Business account, no webhook server, and no public tunnel required. Just scan a WhatsApp QR code once and start messaging yourself.
