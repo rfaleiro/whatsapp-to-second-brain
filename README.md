@@ -1,0 +1,279 @@
+# WhatsApp to Markdown Second Brain
+
+Turn your personal WhatsApp **"Message Yourself"** chat into an AI-organized, searchable **Markdown Second Brain**—complete with voice note transcription, screenshot/book OCR, automatic link reading, WhatsApp confirmation replies with top 5 takeaways, and seamless **Google Drive + Gemini Gem** integration.
+
+No Meta Business account, no webhook server, and no public tunnel required. Just scan a WhatsApp QR code once and start messaging yourself.
+
+---
+
+## How It Works
+
+```text
+  WhatsApp ("Message Yourself" chat on your phone)
+    ├── Text notes & quick ideas
+    ├── Links (YouTube, articles, X, Instagram)
+    ├── Voice notes (PTT audio/ogg)
+    └── Photos, screenshots & book pages
+                        │
+                        ▼
+     service.py  (Local 24/7 Background Listener via neonize / whatsmeow)
+        ├── Strict self-chat filter (ignores all groups & other people's chats)
+        ├── Link enricher (WhatsApp link preview + YouTube oEmbed + public page text)
+        └── Media downloader (saves images & voice notes to Media/)
+                        │
+                        ▼
+     LLM Summarizer (Gemini API — or local Ollama / any OpenAI-compatible API)
+        ├── Generates title, summary, category, tags, book name & top 5 takeaways
+        ├── Transcribes voice notes & OCRs screenshots/book pages
+        └── Automatic retry + model failover (never loses a note if offline)
+                        │
+          ┌─────────────┴─────────────┐
+          ▼                           ▼
+  Markdown Second Brain       Quoted WhatsApp Reply
+  (syncs via Google Drive)    🧠 Second Brain Logged
+   ├── 00_INDEX.md            📌 Note Title
+   ├── Inbox.md               📁 Areas/Tech_and_AI.md
+   ├── Areas/*.md             Top Takeaways: 1..5
+   ├── Books/*.md
+   ├── Monthly/YYYY-MM.md
+   └── Media/
+          │
+          ▼
+  Query anytime with Gemini (@Google Drive or a custom Gemini Gem) or Obsidian
+```
+
+---
+
+## Key Features
+
+- **Zero-Friction WhatsApp QR Pairing:** Connects as a personal WhatsApp Linked Device (`neonize` / `whatsmeow`). No Meta Developer portal, no webhook callback URL, and no tunneling needed.
+- **Strict Privacy Filter:** Only processes messages sent by **you** inside your own **Message Yourself** chat. Group chats, incoming messages, and outgoing messages to other people are ignored.
+- **Multimodal Capture:**
+  - **Text & Quick Ideas:** Cleaned, titled, tagged, and summarized in the same language you wrote.
+  - **Smart Link Reading:** Automatically reads WhatsApp's embedded link preview, YouTube/Shorts titles via oEmbed, and public OpenGraph/article content so links get filed by what they are actually about (and login-walled social links go neatly into `Areas/Bookmarks_and_Links.md`).
+  - **Voice Notes:** Downloaded (`audio/ogg`), transcribed verbatim, and summarized natively with Gemini (no `ffmpeg` required).
+  - **Images & Book Highlights:** Screenshots and book pages are OCR'd and summarized. Include the book name in the image caption (or use `!book <Book Title>`) to automatically file highlights into `Books/<Book_Title>.md`.
+- **WhatsApp Confirmation Replies:** Replies directly to every live note in WhatsApp quoting your message with its saved location, tags, and **top 5 main takeaways** (with triple-layer infinite-loop protection).
+- **On-Demand History Backfill:** Type `!backfill 30` in WhatsApp (or click a button in Streamlit) to pull and categorize past messages from your phone.
+- **Always-On Background Service (`service.py`):** Runs headlessly on macOS via LaunchAgent so notes are captured 24/7 even when Streamlit and your browser are closed.
+- **Streamlit Dashboard (`app.py`):** Connects seamlessly to `service.py` (no duplicate WhatsApp sessions) to scan the initial QR code, browse notes & captured images, inspect live logs, or trigger backfills.
+
+---
+
+## Quick Start (5 Minutes)
+
+### Prerequisites
+- **Python 3.10+** (macOS Apple Silicon or Linux)
+- A free **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey) *(or [Ollama](https://ollama.com) running locally)*
+
+### 1. Clone & Install Dependencies
+
+```zsh
+git clone https://github.com/rfaleiro/whatsapp-to-second-brain.git
+cd whatsapp-to-second-brain
+python3 -m pip install -r requirements.txt
+```
+
+### 2. Configure `.env`
+
+```zsh
+cp .env.example .env
+```
+
+Open `.env` and set your API key and vault location:
+
+```env
+# Gemini API (recommended — supports text, voice notes, and images out of the box)
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL=gemini-4-hydrogen
+LLM_FALLBACK_MODEL=gemini-3.6-flash
+LLM_API_KEY=your_gemini_api_key_here
+
+# Vault folder (point into Google Drive to query with Gemini, or keep ./second_brain)
+SECOND_BRAIN_DIR=./second_brain
+WEBHOOK_PORT=8010
+SEND_CONFIRMATION_REPLY=true
+```
+
+> **Tip — Sync directly to Google Drive:** If you use Google Drive for Desktop, set:
+> ```env
+> SECOND_BRAIN_DIR=~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/00.Second_Brain
+> ```
+> Every note will sync to Google Drive within seconds so Gemini (`@Google Drive` or a custom Gem) can read your Second Brain anytime.
+>
+> **Tip — Local Ollama instead of Gemini:** Set `LLM_BASE_URL=http://localhost:11434/v1`, `LLM_MODEL=llama3.2:latest`, `LLM_API_KEY=ollama`.
+
+### 3. Launch the UI & Scan the WhatsApp QR Code
+
+```zsh
+python3 -m streamlit run app.py --server.port 8510
+```
+
+1. Open **http://localhost:8510** → **WhatsApp QR Link** tab.
+2. Click **Connect / Show QR Code**.
+3. On your phone: open **WhatsApp → Settings → Linked Devices → Link a Device** and scan the QR code.
+4. Send any note, link, voice message, or screenshot in your **Message Yourself** chat—within a few seconds you'll get a confirmation reply with the top 5 takeaways, and the note will appear in your vault!
+
+Your WhatsApp session is stored locally at `~/.whatsapp_second_brain/session.db` (outside Google Drive to avoid SQLite sync locks), so you only need to scan the QR code once.
+
+---
+
+## WhatsApp Commands & Capture Tips
+
+Send any of these directly inside your **Message Yourself** chat:
+
+| What You Send | What Happens |
+| --- | --- |
+| Any text or idea | Summarized, categorized into `Areas/*.md`, logged in `00_INDEX.md` + `Monthly/`, and confirmed with top 5 takeaways. |
+| Any URL / YouTube / article | Reads public title/description/excerpt + WhatsApp link preview, files into the matching Area (or `Areas/Bookmarks_and_Links.md` if login-walled). |
+| Voice note (audio) | Transcribed verbatim + summarized with Gemini; audio saved in `Media/`. |
+| Photo or screenshot | OCR'd + summarized; image saved in `Media/` and embedded in Markdown. |
+| Book screenshot + caption (e.g. `Atomic Habits`) | OCR'd + filed into both `Books/Atomic_Habits.md` and `Areas/Reading_and_Learning.md`. |
+| `!book Atomic Habits` | Starts a reading session—every uncaptioned screenshot or voice note automatically files into `Books/Atomic_Habits.md`. |
+| `!book clear` | Ends the active reading session. |
+| `!backfill 30` | Pulls and categorizes the last 30 days of past **Message Yourself** notes from your phone (keep WhatsApp open on your phone for ~10s). |
+
+---
+
+## Vault Folder Structure
+
+```text
+00.Second_Brain/
+├── 00_INDEX.md                      # Auto-updated master map (Date | Title | File | Type | Tags)
+├── Inbox.md                         # Full chronological log of all captures
+├── Areas/                           # Consolidated files by life area (locked taxonomy)
+│   ├── Ideas.md
+│   ├── Tasks.md
+│   ├── Tech_and_AI.md
+│   ├── Work_and_Business.md
+│   ├── Finance.md
+│   ├── Health_and_Fitness.md
+│   ├── Reading_and_Learning.md
+│   ├── Bookmarks_and_Links.md
+│   └── Personal.md
+├── Books/                           # Per-book highlight files (e.g. Atomic_Habits.md)
+├── Monthly/                         # Monthly rollups (e.g. 2026-11.md)
+└── Media/                           # Saved WhatsApp images & voice notes
+```
+
+### Why This Structure Works Great with Gemini
+Instead of scattering hundreds of tiny 1-note files, notes are consolidated into clean Area files, per-Book files, Monthly rollups, and a single master `00_INDEX.md`. When you ask Gemini a question, it can read an entire category or scan `00_INDEX.md` in one shot.
+
+<details>
+<summary><strong>Copy-Paste Gemini Gem Instructions (click to expand)</strong></summary>
+
+Create a custom **Gem** in Gemini web, attach `00_INDEX.md`, `Inbox.md`, and your `Areas/*.md` files from Google Drive under **Knowledge**, and paste these instructions:
+
+```markdown
+You are my personal Second Brain assistant. Help me retrieve, connect, synthesize, and act on my notes stored in my Google Drive folder `00.Second_Brain`.
+
+## Knowledge Structure
+- `00_INDEX.md`: Master table of contents (`Date | Title | File | Type | Tags`). Check this first to get an overview or locate specific notes.
+- `Inbox.md`: Full chronological log of all captured notes.
+- `Areas/`: Consolidated Markdown files (`Ideas.md`, `Tasks.md`, `Tech_and_AI.md`, `Work_and_Business.md`, `Finance.md`, `Health_and_Fitness.md`, `Reading_and_Learning.md`, `Bookmarks_and_Links.md`, `Personal.md`).
+- `Books/`: Per-book highlight and screenshot notes (e.g., `Books/Atomic_Habits.md`).
+- `Monthly/`: Monthly rollups (`YYYY-MM.md`).
+
+## Rules
+1. Always check my actual notes first; never fabricate or guess past notes.
+2. Cite the Note Title, Date, and File whenever referencing a note.
+3. Search conceptually across languages and reply in the language I use.
+4. Connect related notes across Areas and Books when helpful.
+5. Check `<details>` sections (Original WhatsApp Message, Voice Note Transcript, Extracted Text (OCR)) when exact quotes or details are needed.
+```
+
+</details>
+
+---
+
+## Always-On Background Service (macOS / Mac mini)
+
+Once you've configured `.env`, you don't need to keep Streamlit or a terminal window open. Install the headless background service (`service.py`) as a macOS LaunchAgent so it starts automatically at login:
+
+```zsh
+chmod +x scripts/install_mac_service.sh
+./scripts/install_mac_service.sh
+```
+
+> **Note for multi-Mac setups (e.g., MacBook Pro + Mac mini):** Only run the background service on **one** Mac at a time (ideally an always-on Mac mini with *"Prevent automatic sleeping when the display is off"* enabled) so two machines don't process the same WhatsApp message twice.
+
+### Useful Service Commands
+
+```zsh
+# Check if the background service is running
+launchctl list | grep com.whatsapp.secondbrain
+
+# Check live WhatsApp connection status
+curl -s http://127.0.0.1:8010/whatsapp/status
+
+# Watch live logs
+tail -f ~/Library/Logs/whatsapp-second-brain.out.log ~/Library/Logs/whatsapp-second-brain.err.log
+
+# Restart after editing .env
+launchctl kickstart -k gui/$(id -u)/com.whatsapp.secondbrain
+
+# Stop / unload service
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.whatsapp.secondbrain.plist
+```
+
+Whenever `service.py` is running, opening Streamlit (`python3 -m streamlit run app.py --server.port 8510`) automatically connects to it over `127.0.0.1` instead of opening a second WhatsApp connection.
+
+---
+
+## Configuration Reference (`.env`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible API base URL (use `https://generativelanguage.googleapis.com/v1beta/openai/` for Gemini). |
+| `LLM_MODEL` | `llama3.2:latest` | Primary model (e.g., `gemini-4-hydrogen`). |
+| `LLM_FALLBACK_MODEL` | *(auto on Gemini)* | Backup model used on transient `429`/`503` spikes. |
+| `LLM_API_KEY` | `ollama` | API key for Gemini / OpenAI / local server. |
+| `SECOND_BRAIN_DIR` | `./second_brain` | Destination Markdown vault folder (`~` is expanded automatically). |
+| `WHATSAPP_SESSION_DB` | `~/.whatsapp_second_brain/session.db` | Local SQLite store for WhatsApp Linked Device credentials. |
+| `WEBHOOK_PORT` | `8000` (`.env.example`: `8010`) | Localhost port for `service.py` control API and optional Meta webhook. |
+| `SEND_CONFIRMATION_REPLY` | `true` | Send quoted WhatsApp confirmation replies with top 5 takeaways. |
+| `AUTO_GIT_COMMIT` | `false` | Automatically run `git add` & `git commit` inside `SECOND_BRAIN_DIR` after each note. |
+
+---
+
+## Project Architecture
+
+```text
+whatsapp-to-second-brain/
+├── app.py                         # Streamlit UI (proxies to service.py or runs embedded)
+├── service.py                     # Headless 24/7 WhatsApp listener + localhost FastAPI server
+├── core/
+│   ├── config.py                  # Pydantic settings loaded from .env
+│   ├── whatsapp_linked.py         # neonize QR pairing, self-chat filter, backfill & replies
+│   ├── links.py                   # Safe public URL metadata, YouTube oEmbed & excerpt fetcher
+│   ├── summarizer.py              # Text, voice (audio/ogg) & image summarizer with retry/failover
+│   ├── storage.py                 # Vault layout (00_INDEX, Inbox, Areas, Books, Monthly, Media)
+│   ├── webhook.py                 # FastAPI control API + optional Meta Cloud API webhook
+│   ├── filter.py                  # ExtractedNote model & Meta webhook parser
+│   └── security.py                # HMAC-SHA256 verification for optional Meta webhook mode
+├── scripts/
+│   ├── install_mac_service.sh     # Portable macOS LaunchAgent installer
+│   └── recategorize_vault.py      # Utility to enrich & recategorize existing Inbox links
+├── tests/
+│   └── test_pipeline.py           # 18 unit & API tests
+├── requirements.txt               # Python dependencies
+├── .env.example                   # Safe configuration template (no secrets)
+└── LICENSE                        # MIT License
+```
+
+---
+
+## Privacy & Security
+
+- **Never commit `.env`, `logs/`, `second_brain/`, or `*.db`:** All are excluded in `.gitignore`.
+- **WhatsApp credentials stay local:** `~/.whatsapp_second_brain/session.db` is stored in your home directory, never inside the repository or Google Drive.
+- **Localhost-only control API:** `service.py` binds to `127.0.0.1` so devices on your local network cannot access `/whatsapp/*` endpoints.
+- **Unofficial WhatsApp Web protocol note:** QR Linked Device mode uses [`neonize`](https://github.com/krypton-byte/neonize) (`whatsmeow`), an unofficial multi-device client library. For production/commercial bots, use Meta's official WhatsApp Cloud API (also supported via `core/webhook.py`).
+
+---
+
+## Running Tests
+
+```zsh
+python3 -m unittest discover -s tests -v
+```
