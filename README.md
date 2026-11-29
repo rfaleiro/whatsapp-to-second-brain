@@ -156,11 +156,21 @@ Send any of these directly inside your **Message Yourself** chat:
 └── Media/                           # Saved WhatsApp images & voice notes
 ```
 
-### Why This Structure Works Great with Gemini
+### Best Way to Access & Chat With Your Notes: Create a Gemini Gem / Skill (`@second-brain`)
 Instead of scattering hundreds of tiny 1-note files, notes are consolidated into clean Area files, per-Book files, Monthly rollups, and a single master `00_INDEX.md`. When you ask Gemini a question, it can read an entire category or scan `00_INDEX.md` in one shot.
 
+The **best way to use your Second Brain every day** is to create a **Gemini Gem (or Skill)** named **`second-brain`** connected to your Google Drive vault:
+1. Open Gemini → **Gem Manager → New Gem** (name it `second-brain`).
+2. Under **Knowledge**, attach `00_INDEX.md`, `Inbox.md`, and your `Areas/*.md` files from Google Drive.
+3. Paste the instructions below and save.
+
+Once set up, you can simply type **`@second-brain`** right inside any chat in the Gemini app (web or mobile) to search, recall, connect, and brainstorm over your notes directly through the chatbot—for example:
+- *"`@second-brain` summarize what I captured this week and list any open tasks."*
+- *"`@second-brain` what highlights did I save from Atomic Habits?"*
+- *"`@second-brain` connect my recent Tech & AI links with my project ideas."*
+
 <details>
-<summary><strong>Copy-Paste Gemini Gem Instructions (click to expand)</strong></summary>
+<summary><strong>Copy-Paste Gemini Gem / Skill Instructions (click to expand)</strong></summary>
 
 Create a custom **Gem** in Gemini web, attach `00_INDEX.md`, `Inbox.md`, and your `Areas/*.md` files from Google Drive under **Knowledge**, and paste these instructions:
 
