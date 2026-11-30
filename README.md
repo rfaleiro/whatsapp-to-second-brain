@@ -56,6 +56,7 @@ No Meta Business account, no webhook server, and no public tunnel required. Just
   - **Voice Notes:** Downloaded (`audio/ogg`), transcribed verbatim, and summarized natively with Gemini (no `ffmpeg` required).
   - **Images & Book Highlights:** Screenshots and book pages are OCR'd and summarized. Include the book name in the image caption (or use `!book <Book Title>`) to automatically file highlights into `Books/<Book_Title>.md`.
 - **WhatsApp Confirmation Replies:** Replies directly to every live note in WhatsApp quoting your message with its saved location, tags, and **top 5 main takeaways** (with triple-layer infinite-loop protection).
+- **Timed Reminders (`!remind me`):** Send natural-language reminders in English or Portuguese (e.g., `!remind me tomorrow at 3pm call the dentist` or `!lembrar amanhã às 10h médico`)—Gemini extracts the exact date/time and creates a **timed Google Calendar alarm**, a **Google Task**, and a log in `Areas/Tasks.md`.
 - **On-Demand History Backfill:** Type `!backfill 30` in WhatsApp (or click a button in Streamlit) to pull and categorize past messages from your phone.
 - **Always-On Background Service (`service.py`):** Runs headlessly on macOS via LaunchAgent so notes are captured 24/7 even when Streamlit and your browser are closed.
 - **Streamlit Dashboard (`app.py`):** Connects seamlessly to `service.py` (no duplicate WhatsApp sessions) to scan the initial QR code, browse notes & captured images, inspect live logs, or trigger backfills.
@@ -135,6 +136,38 @@ Send any of these directly inside your **Message Yourself** chat:
 | `!book clear` | Ends the active reading session. |
 | `!remind me tomorrow at 3pm call dentist` | Parses date/time with Gemini, logs to `Areas/Tasks.md`, and (via Apps Script) creates a **Google Calendar alarm** + **Google Task**. Also supports `!lembrar ...`. |
 | `!backfill 30` | Pulls and categorizes the last 30 days of past **Message Yourself** notes from your phone (keep WhatsApp open on your phone for ~10s). |
+
+---
+
+## Setting Up `!remind me` (Google Calendar Alarm + Google Tasks)
+
+Because the public Google Tasks API v1 only supports date-only due dates (it discards specific times and cannot trigger timed push alarms), `!remind me` creates **both**:
+1. A **Google Calendar event** at the exact target date & hour with a native popup/push alarm (so your phone and Mac actually notify you on time).
+2. A **Google Task** on that due date (with the time prefixed in the title, e.g., `15:00 — Call the dentist`).
+3. A Markdown entry in **`Areas/Tasks.md`** so your `@second-brain` Gemini Gem also tracks it.
+
+### One-Time Setup (2 Minutes — Uses Apps Script, Never Expires)
+1. Open **[script.google.com](https://script.google.com)** → **New project** → paste the contents of `scripts/google_tasks_reminder.gs` into `Code.gs` and save.
+2. In the left sidebar, click **Services (`+`)** → select **Tasks API** → click **Add**.
+3. Click **Project Settings (`⚙️`)** → scroll to **Script Properties** → **Add script property**:
+   - **Property:** `REMINDER_SECRET`
+   - **Value:** any random passphrase (e.g., `my_reminder_secret_123`)
+   - Click **Save script properties**.
+4. Click **Deploy → New deployment → Web app**:
+   - **Execute as:** `Me`
+   - **Who has access:** `Anyone` *(protected by your `REMINDER_SECRET`)*
+   - Click **Deploy**, grant Calendar & Tasks permissions, and copy the Web app URL (`https://script.google.com/macros/s/.../exec`).
+5. Add these lines to your `.env` (and restart your background service):
+   ```env
+   USER_TIMEZONE=America/Los_Angeles
+   GOOGLE_REMINDER_WEBHOOK_URL=https://script.google.com/macros/s/your_deployment_id/exec
+   GOOGLE_REMINDER_SECRET=my_reminder_secret_123
+   ```
+
+Now test it in WhatsApp:
+- `!remind me tomorrow at 3pm call the dentist`
+- `!remind me Friday 9:30am pay rent`
+- `!lembrar amanhã às 10h ligar pro médico`
 
 ---
 
@@ -265,6 +298,9 @@ Whenever `service.py` is running, opening Streamlit (`python3 -m streamlit run a
 | `WEBHOOK_PORT` | `8000` (`.env.example`: `8010`) | Localhost port for `service.py` control API and optional Meta webhook. |
 | `SEND_CONFIRMATION_REPLY` | `true` | Send quoted WhatsApp confirmation replies with top 5 takeaways. |
 | `AUTO_GIT_COMMIT` | `false` | Automatically run `git add` & `git commit` inside `SECOND_BRAIN_DIR` after each note. |
+| `USER_TIMEZONE` | `America/Los_Angeles` | IANA timezone used to resolve natural-language `!remind me` dates/times. |
+| `GOOGLE_REMINDER_WEBHOOK_URL` | *(empty)* | Deployed Google Apps Script Web App URL for `!remind me` Calendar alarms + Google Tasks. |
+| `GOOGLE_REMINDER_SECRET` | *(empty)* | Shared secret matching `REMINDER_SECRET` in your Apps Script Project Settings. |
 
 ---
 
@@ -276,7 +312,8 @@ whatsapp-to-second-brain/
 ├── service.py                     # Headless 24/7 WhatsApp listener + localhost FastAPI server
 ├── core/
 │   ├── config.py                  # Pydantic settings loaded from .env
-│   ├── whatsapp_linked.py         # neonize QR pairing, self-chat filter, backfill & replies
+│   ├── whatsapp_linked.py         # neonize QR pairing, self-chat filter, backfill, reminders & replies
+│   ├── reminders.py               # Gemini natural-language reminder parser & Apps Script webhook client
 │   ├── links.py                   # Safe public URL metadata, YouTube oEmbed & excerpt fetcher
 │   ├── summarizer.py              # Text, voice (audio/ogg) & image summarizer with retry/failover
 │   ├── storage.py                 # Vault layout (00_INDEX, Inbox, Areas, Books, Monthly, Media)
@@ -284,10 +321,11 @@ whatsapp-to-second-brain/
 │   ├── filter.py                  # ExtractedNote model & Meta webhook parser
 │   └── security.py                # HMAC-SHA256 verification for optional Meta webhook mode
 ├── scripts/
+│   ├── google_tasks_reminder.gs   # Google Apps Script Web App for Calendar alarms + Google Tasks
 │   ├── install_mac_service.sh     # Portable macOS LaunchAgent installer
 │   └── recategorize_vault.py      # Utility to enrich & recategorize existing Inbox links
 ├── tests/
-│   └── test_pipeline.py           # 18 unit & API tests
+│   └── test_pipeline.py           # 19 unit & API tests
 ├── requirements.txt               # Python dependencies
 ├── .env.example                   # Safe configuration template (no secrets)
 └── LICENSE                        # MIT License
