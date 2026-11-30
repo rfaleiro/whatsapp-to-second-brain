@@ -16,6 +16,7 @@ from typing import Any
 
 from core.config import settings
 from core.filter import ExtractedNote
+from core.reminders import dispatch_google_reminder, extract_reminder_command, parse_reminder_text
 from core.storage import append_to_markdown, save_media_file
 from core.summarizer import summarize_audio_note, summarize_image_note, summarize_note
 
@@ -59,6 +60,34 @@ def format_confirmation_reply(structured: dict) -> str:
         lines.append("")
         lines.append("_(Saved as fallback — LLM temporarily unavailable)_")
 
+    return "\n".join(lines)
+
+
+def format_reminder_reply(reminder: dict, sync_result: dict) -> str:
+    """Format a loop-safe WhatsApp confirmation reply for `!remind me`."""
+    lines = [
+        f"{BOT_REPLY_PREFIX} Reminder Set*",
+        f"⏰ *{reminder['title']}*",
+        f"📅 {reminder['due_date']} at {reminder['due_time']} ({reminder['timezone']})",
+    ]
+    if reminder.get("alert_minutes_before", 0) > 0:
+        lines.append(f"🔔 Alert: {reminder['alert_minutes_before']} min before")
+
+    if sync_result.get("calendar_created"):
+        lines.append("✅ Google Calendar alarm set")
+    elif sync_result.get("configured"):
+        err = sync_result.get("calendar_error") or sync_result.get("error") or "failed"
+        lines.append(f"⚠️ Google Calendar: {err[:120]}")
+
+    if sync_result.get("task_created"):
+        lines.append("✅ Google Task added")
+    elif sync_result.get("configured") and sync_result.get("task_error"):
+        lines.append(f"⚠️ Google Task: {sync_result['task_error'][:120]}")
+
+    if not sync_result.get("configured"):
+        lines.append("ℹ️ Add `GOOGLE_REMINDER_WEBHOOK_URL` in `.env` to also sync Calendar alarm & Google Tasks")
+
+    lines.append("📁 `Areas/Tasks.md`")
     return "\n".join(lines)
 
 
@@ -763,6 +792,31 @@ class LinkedWhatsAppManager:
         self._last_anchor = anchor
         self._save_persisted_state()
 
+        # Special reminder command: `!remind me tomorrow at 3pm call the dentist`
+        reminder_body = extract_reminder_command(text)
+        if reminder_body is not None:
+            with self._lock:
+                if msg_id in self._seen_ids:
+                    return
+                self._seen_ids.add(msg_id)
+            if not reminder_body:
+                self._send_safe_reply(
+                    client,
+                    ev,
+                    f"{BOT_REPLY_PREFIX}* — Send e.g. `!remind me tomorrow at 3pm call the dentist`.",
+                )
+                return
+            self._handle_reminder_command(
+                client=client,
+                ev=ev,
+                raw_text=text,
+                reminder_body=reminder_body,
+                msg_id=msg_id,
+                sender_id=sender_user or chat_user,
+                ts_sec=ts_sec,
+            )
+            return
+
         # Special reading-session command: `!book Atomic Habits` or `!book clear`
         if text.lower().startswith("!book") or text.lower().startswith("/book"):
             book_arg = text[5:].strip()
@@ -969,3 +1023,82 @@ class LinkedWhatsAppManager:
 
         if not is_backfill and reply_ev is not None:
             self._send_safe_reply(client, reply_ev, format_confirmation_reply(structured))
+
+    def _handle_reminder_command(
+        self,
+        *,
+        client: Any,
+        ev: Any,
+        raw_text: str,
+        reminder_body: str,
+        msg_id: str,
+        sender_id: str,
+        ts_sec: float,
+    ) -> None:
+        self._log(f"Parsing reminder request: '{reminder_body[:80]}'...")
+        try:
+            reminder = parse_reminder_text(reminder_body)
+        except Exception as exc:
+            self._log(f"Failed to parse reminder with LLM: {exc}")
+            self._send_safe_reply(
+                client,
+                ev,
+                f"{BOT_REPLY_PREFIX}* — Could not parse reminder date/time ({str(exc)[:120]}).",
+            )
+            return
+
+        sync_result = dispatch_google_reminder(reminder)
+        iso_ts = datetime.fromtimestamp(ts_sec, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        note = ExtractedNote(
+            message_id=msg_id,
+            sender_id=sender_id,
+            timestamp=iso_ts,
+            text=raw_text,
+            msg_type="reminder",
+        )
+
+        status_bits = []
+        if sync_result.get("calendar_created"):
+            status_bits.append("Google Calendar alarm")
+        if sync_result.get("task_created"):
+            status_bits.append("Google Tasks")
+        synced_note = f" (Synced to: {', '.join(status_bits)})" if status_bits else ""
+        summary_lines = [
+            f"- **Due:** `{reminder['due_date']} {reminder['due_time']} ({reminder['timezone']})`{synced_note}",
+        ]
+        if reminder.get("notes"):
+            summary_lines.append(f"- **Details:** {reminder['notes']}")
+
+        structured = {
+            "title": f"Reminder: {reminder['title']}",
+            "summary": "\n".join(summary_lines),
+            "topic": "tasks",
+            "tags": reminder.get("tags", ["reminder"]),
+            "book": "",
+            "takeaways": [],
+        }
+        target_path = append_to_markdown(note, structured)
+
+        record = {
+            "timestamp": note.timestamp,
+            "message_id": note.message_id,
+            "msg_type": "reminder",
+            "title": structured["title"],
+            "topic": "tasks",
+            "area_file": structured.get("area_file", "Areas/Tasks.md"),
+            "tags": structured["tags"],
+            "file": str(target_path),
+            "source": "whatsapp_reminder",
+            "calendar_created": bool(sync_result.get("calendar_created")),
+            "task_created": bool(sync_result.get("task_created")),
+        }
+        with self._lock:
+            self.state.captured_notes.appendleft(record)
+        with LOG_FILE.open("a", encoding="utf-8") as lf:
+            lf.write(json.dumps(record) + "\n")
+
+        self._log(
+            f"Reminder logged: '{reminder['title']}' for {reminder['due_date']} {reminder['due_time']} "
+            f"(calendar={sync_result.get('calendar_created')}, task={sync_result.get('task_created')})"
+        )
+        self._send_safe_reply(client, ev, format_reminder_reply(reminder, sync_result))

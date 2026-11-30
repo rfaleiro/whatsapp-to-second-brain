@@ -319,6 +319,8 @@ with tab_settings:
             "webhook_port": settings.webhook_port,
             "auto_git_commit": settings.auto_git_commit,
             "send_confirmation_reply": settings.send_confirmation_reply,
+            "user_timezone": settings.user_timezone,
+            "google_reminders_configured": bool(settings.google_reminder_webhook_url),
         }
     )
     if not api_key_set:

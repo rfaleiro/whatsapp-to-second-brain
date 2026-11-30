@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from core.config import settings
 from core.filter import ExtractedNote, extract_self_messages
 from core.links import build_link_context_block, extract_urls, fetch_url_context
+from core.reminders import dispatch_google_reminder, extract_reminder_command, parse_reminder_text
 from core.security import verify_meta_signature
 from core.storage import append_to_markdown, resolve_category, save_media_file, slugify_book_filename
 from core.summarizer import summarize_audio_note, summarize_image_note, summarize_note
@@ -18,6 +19,7 @@ from core.webhook import create_webhook_api
 from core.whatsapp_linked import (
     extract_jid_user,
     format_confirmation_reply,
+    format_reminder_reply,
     is_bot_reply_text,
     is_self_chat_message,
     is_self_conversation,
@@ -556,6 +558,76 @@ class TestMultimodalAndServiceAPI(unittest.TestCase):
         self.assertIn("Books/Atomic_Habits.md", reply)
         self.assertIn("5. Takeaway 5", reply)
         self.assertNotIn("Takeaway 6", reply)
+
+    def test_reminder_command_parsing_dispatch_and_reply(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        self.assertEqual(
+            extract_reminder_command("!remind me tomorrow at 3pm call dentist"),
+            "tomorrow at 3pm call dentist",
+        )
+        self.assertEqual(extract_reminder_command("!remind Friday pay rent"), "Friday pay rent")
+        self.assertEqual(extract_reminder_command("!lembrar amanhã às 10h médico"), "amanhã às 10h médico")
+        self.assertEqual(extract_reminder_command("!remind me"), "")
+        self.assertIsNone(extract_reminder_command("Just a normal note about reminders"))
+
+        fake_now = datetime(2026, 11, 29, 18, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+        with patch(
+            "core.reminders._call_openai_chat",
+            return_value={
+                "title": "Call the dentist",
+                "due_date": "2026-11-30",
+                "due_time": "15:00",
+                "duration_minutes": 15,
+                "alert_minutes_before": 0,
+                "notes": "Confirm cleaning appointment",
+                "tags": ["health"],
+            },
+        ):
+            rem = parse_reminder_text("tomorrow at 3pm call the dentist", now_override=fake_now)
+
+        self.assertEqual(rem["title"], "Call the dentist")
+        self.assertEqual(rem["due_date"], "2026-11-30")
+        self.assertEqual(rem["due_time"], "15:00")
+        self.assertTrue(rem["start_iso"].startswith("2026-11-30T15:00:00"))
+        self.assertIn("reminder", rem["tags"])
+
+        # Unconfigured webhook gracefully returns configured=False
+        orig_url = settings.google_reminder_webhook_url
+        orig_secret = settings.google_reminder_secret
+        try:
+            settings.google_reminder_webhook_url = ""
+            res_unconf = dispatch_google_reminder(rem)
+            self.assertFalse(res_unconf["configured"])
+            self.assertFalse(res_unconf["ok"])
+
+            # Configured webhook success
+            class FakePostResp:
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return {"ok": True, "calendar_created": True, "task_created": True}
+
+            settings.google_reminder_webhook_url = "https://script.google.com/macros/s/fake/exec"
+            settings.google_reminder_secret = "sec123"
+            with patch("core.reminders.requests.post", return_value=FakePostResp()) as mock_post:
+                res_ok = dispatch_google_reminder(rem)
+            self.assertTrue(res_ok["ok"])
+            self.assertTrue(res_ok["calendar_created"])
+            self.assertTrue(res_ok["task_created"])
+            sent_payload = mock_post.call_args.kwargs["json"]
+            self.assertEqual(sent_payload["secret"], "sec123")
+            self.assertEqual(sent_payload["due_date"], "2026-11-30")
+
+            reply = format_reminder_reply(rem, res_ok)
+            self.assertTrue(is_bot_reply_text(reply))
+            self.assertIn("Google Calendar alarm set", reply)
+            self.assertIn("Google Task added", reply)
+        finally:
+            settings.google_reminder_webhook_url = orig_url
+            settings.google_reminder_secret = orig_secret
 
 
 if __name__ == "__main__":

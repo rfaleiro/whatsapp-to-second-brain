@@ -133,6 +133,7 @@ Send any of these directly inside your **Message Yourself** chat:
 | Book screenshot + caption (e.g. `Atomic Habits`) | OCR'd + filed into both `Books/Atomic_Habits.md` and `Areas/Reading_and_Learning.md`. |
 | `!book Atomic Habits` | Starts a reading session—every uncaptioned screenshot or voice note automatically files into `Books/Atomic_Habits.md`. |
 | `!book clear` | Ends the active reading session. |
+| `!remind me tomorrow at 3pm call dentist` | Parses date/time with Gemini, logs to `Areas/Tasks.md`, and (via Apps Script) creates a **Google Calendar alarm** + **Google Task**. Also supports `!lembrar ...`. |
 | `!backfill 30` | Pulls and categorizes the last 30 days of past **Message Yourself** notes from your phone (keep WhatsApp open on your phone for ~10s). |
 
 ---

@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     auto_git_commit: bool = False
     send_confirmation_reply: bool = True
 
+    # Optional: Google Calendar alarm + Google Tasks bridge for `!remind me`
+    google_reminder_webhook_url: str = ""
+    google_reminder_secret: str = ""
+    user_timezone: str = "America/Los_Angeles"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
